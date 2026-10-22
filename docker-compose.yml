@@ -1,0 +1,44 @@
+# Production-style stack: PostgreSQL + API + web (nginx). Put an HTTPS reverse proxy (Caddy/Traefik/nginx) in front of `web`.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bulwark
+      POSTGRES_USER: bulwark
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bulwark -d bulwark"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: postgresql+psycopg2://bulwark:${POSTGRES_PASSWORD}@db:5432/bulwark
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY (32+ random chars) in .env}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@example.com}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?set BOOTSTRAP_ADMIN_PASSWORD in .env}
+      UPLOAD_DIR: /data/uploads
+      REPORT_DIR: /data/reports
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-15}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+    volumes: [appdata:/data]
+    logging: { driver: json-file, options: { max-size: "20m", max-file: "10" } }   # log retention: ~200 MB rolling
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [backend]
+    ports: ["8080:80"]
+
+volumes:
+  pgdata:
+  appdata:
