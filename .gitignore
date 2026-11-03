@@ -1,4 +1,6 @@
 .env
+.env.local
+.venv312/
 node_modules/
 dist/
 __pycache__/
@@ -6,3 +8,5 @@ __pycache__/
 backend/data/
 .pytest_cache/
 *.db
+backend/venv
+backend/venv312

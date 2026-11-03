@@ -6,7 +6,7 @@ from openpyxl.styles import Font, PatternFill
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy import func
 
 from ..config import get_settings
@@ -82,7 +82,7 @@ def generate_report(db, f, user_id) -> ReportRun:
     os.makedirs(d, exist_ok=True)
     run.xlsx_path, run.pdf_path = os.path.join(d, f"report_{run.id}.xlsx"), os.path.join(d, f"report_{run.id}.pdf")
     _xlsx(run, payload)
-    _pdf(run, payload)
+    _pdf(run, payload, db)
     db.commit()
     return run
 
@@ -116,10 +116,28 @@ def _xlsx(run, p):
     wb.save(run.xlsx_path)
 
 
-def _pdf(run, p):
+def _pdf(run, p, db):
     st = getSampleStyleSheet()
-    doc = SimpleDocTemplate(run.pdf_path, pagesize=A4, title="Bulwark weekly management report")
-    el = [Paragraph(f"Bulwark weekly management report {'(PROVISIONAL)' if run.status == 'provisional' else ''}", st["Title"]), Paragraph(p["period"], st["Normal"]), Spacer(1, 8)]
+    from base64 import b64decode
+    from io import BytesIO
+    from ..models import Setting
+    from xml.sax.saxutils import escape
+    keys = ("business_name", "business_tagline", "business_address", "business_phone", "business_email", "business_website", "business_registration", "business_logo_data")
+    profile = {x.key: x.value for x in db.query(Setting).filter(Setting.key.in_(keys)).all()}
+    name = escape(str(profile.get("business_name") or "Bulwark Industries"))
+    doc = SimpleDocTemplate(run.pdf_path, pagesize=A4, title=f"{name} management report")
+    el = []
+    logo = profile.get("business_logo_data")
+    if logo:
+        try:
+            el.append(Image(BytesIO(b64decode(logo)), width=120, height=48, kind="proportional"))
+        except Exception:
+            pass
+    el.extend([Paragraph(name, st["Title"])])
+    for k in ("business_tagline", "business_address", "business_phone", "business_email", "business_website", "business_registration"):
+        if profile.get(k):
+            el.append(Paragraph(escape(str(profile[k])), st["Normal"]))
+    el.extend([Spacer(1, 8), Paragraph(f"Weekly management report {'(PROVISIONAL)' if run.status == 'provisional' else ''}", st["Heading1"]), Paragraph(p["period"], st["Normal"]), Spacer(1, 8)])
     for line in run.reasons:
         el.append(Paragraph(f"<font color='#B00020'><b>Provisional:</b> {line}</font>", st["Normal"]))
     el.append(Paragraph("Executive summary", st["Heading2"]))

@@ -4,6 +4,7 @@ import os
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
+from fastapi import UploadFile, File
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -21,6 +22,61 @@ from ..services.settings import DEFAULTS, load_cfg
 log = logging.getLogger("work")
 router = APIRouter(prefix="/api", tags=["work"])
 REC_STATUS = ("new", "acknowledged", "in_progress", "done", "dismissed")
+BUSINESS_KEYS = ("business_name", "business_tagline", "business_address", "business_phone", "business_email", "business_website", "business_registration", "business_logo_data", "business_logo_type")
+BUSINESS_DEFAULTS = {"business_name": "Bulwark Industries", "business_tagline": "Management decision support", "business_address": "", "business_phone": "", "business_email": "", "business_website": "", "business_registration": "", "business_logo_data": "", "business_logo_type": ""}
+
+
+def _business_profile(db):
+    rows = {x.key: x.value for x in db.query(Setting).filter(Setting.key.in_(BUSINESS_KEYS)).all()}
+    return {key: rows.get(key, default) for key, default in BUSINESS_DEFAULTS.items()}
+
+
+@router.get("/business-settings")
+def get_business_settings(db: Session = Depends(get_db), _: User = Depends(require("Administrator"))):
+    return _business_profile(db)
+
+
+@router.put("/business-settings")
+def put_business_settings(body: dict, db: Session = Depends(get_db), user: User = Depends(require("Administrator"))):
+    allowed = set(BUSINESS_KEYS) - {"business_logo_data", "business_logo_type"}
+    for key, value in body.items():
+        if key not in allowed or not isinstance(value, str):
+            raise HTTPException(422, f"Invalid business setting: {key}")
+        if len(value) > 500:
+            raise HTTPException(422, f"{key} must be 500 characters or fewer")
+    for key, value in body.items():
+        row = db.get(Setting, key)
+        if row is None:
+            row = Setting(key=key, description="Business identity used in generated reports")
+            db.add(row)
+        row.value = value.strip()
+    audit(db, user.id, "business_settings_changed", "business_settings", "profile", fields=sorted(body))
+    db.commit()
+    return _business_profile(db)
+
+
+@router.post("/business-settings/logo")
+async def upload_business_logo(file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(require("Administrator"))):
+    from base64 import b64encode
+    allowed_types = {"image/png", "image/jpeg"}
+    if file.content_type not in allowed_types:
+        raise HTTPException(415, "Upload a PNG or JPEG logo")
+    content = await file.read(2 * 1024 * 1024 + 1)
+    if not content or len(content) > 2 * 1024 * 1024:
+        raise HTTPException(413, "Logo must be smaller than 2 MB")
+    # Verify actual image type from signature rather than trusting the browser MIME type.
+    valid = content.startswith(b"\x89PNG\r\n\x1a\n") if file.content_type == "image/png" else content.startswith(b"\xff\xd8\xff")
+    if not valid:
+        raise HTTPException(415, "The file contents do not match a PNG or JPEG image")
+    for key, value in (("business_logo_data", b64encode(content).decode("ascii")), ("business_logo_type", file.content_type)):
+        row = db.get(Setting, key)
+        if row is None:
+            row = Setting(key=key, description="Business logo for report branding")
+            db.add(row)
+        row.value = value
+    audit(db, user.id, "business_logo_updated", "business_settings", "logo", size_bytes=len(content), media_type=file.content_type)
+    db.commit()
+    return {"ok": True, "media_type": file.content_type}
 
 
 def _r(x: Recommendation) -> dict:
