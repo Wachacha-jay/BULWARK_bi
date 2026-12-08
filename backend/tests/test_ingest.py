@@ -270,3 +270,41 @@ def test_legacy_expense_date_swap_flagged(db, tmp_path):
     prod = db.query(Expense).filter_by(record_type="Production labour").all()
     assert len(prod) == 2 and sum(e.amount for e in prod) == Decimal("2415.00")
     assert db.query(Issue).filter_by(category="amount_derived").count() == 2
+
+
+def test_sales_vat_cashback_and_backlog_debt_ingestion(db):
+    cust_name = "Zeta Hardware Kisii"
+    rows = [
+        sale(D(2026, 8, 5), cust_name, "Benjamin", "Economy", 10, 650, "Kisii",
+             Cashback_Coupons=2, Price_Includes_VAT="Yes", Previous_Debt_KES=25000),
+        sale(D(2026, 8, 10), cust_name, "Benjamin", "Economy", 5, 700, "Kisii",
+             Cashback_Coupons=0, Price_Includes_VAT="No", Previous_Debt_KES=0),
+    ]
+    f = _ingest(db, "sales", build("sales", rows))
+    assert f.status == "committed"
+    lines = db.query(SaleLine).filter(SaleLine.file_id == f.id).order_by(SaleLine.sale_date).all()
+    assert len(lines) == 2
+
+    # Row 1: 10 * 650 = 6500 gross. 2 coupons = 100 cashback. Line total = 6400.
+    # Price includes VAT -> 16% extracted = 6400 * 16 / 116 = 882.76, net = 5517.24.
+    l1 = lines[0]
+    assert l1.cashback_coupons == 2
+    assert l1.cashback_amount == Decimal("100.00")
+    assert l1.line_total == Decimal("6400.00")
+    assert l1.vat_amount == Decimal("882.76")
+    assert l1.net_amount == Decimal("5517.24")
+    assert l1.previous_debt == Decimal("25000.00")
+
+    # Row 2: 5 * 700 = 3500. 0 coupons. Price does not include VAT -> VAT = 0, net = 3500.
+    l2 = lines[1]
+    assert l2.cashback_coupons == 0
+    assert l2.cashback_amount == Decimal("0.00")
+    assert l2.line_total == Decimal("3500.00")
+    assert l2.vat_amount == Decimal("0.00")
+    assert l2.net_amount == Decimal("3500.00")
+    assert l2.previous_debt == Decimal("0.00")
+
+    # Customer opening debt was set on first row and debt accrues on second row
+    customer = db.query(Customer).filter_by(name=cust_name).one()
+    assert customer.opening_debt == Decimal("25000.00")
+

@@ -13,6 +13,7 @@ function Profile({ id, onClose }: { id: number; onClose: () => void }) {
         {d && (
           <>
             <p className="sub">{d.region || "No region assigned"} · {d.code ? `Code ${d.code}` : "No customer code"} {d.needs_review && <span className="badge b-High">possible duplicate: review</span>}</p>
+            {d.opening_debt > 0 && <p className="note" style={{ color: "var(--ink)", fontWeight: 600 }}>Opening Backlog Debt: KES {kes(d.opening_debt)} (recorded at start of system usage)</p>}
             {d.terms ? <p>Credit terms: {d.terms.days} days{d.terms.limit != null && `, limit KES ${kes(d.terms.limit)}`} ({d.terms.status || "status not set"})</p> : <p className="note">No credit terms uploaded.</p>}
             {d.stats?.risk_tier && <p><Badge v={d.stats.risk_tier} /><ul className="reasons">{d.stats.risk_reasons.map((r: any, i: number) => <li key={i}>{r.text}</li>)}</ul></p>}
             <h2>Balance history (snapshots)</h2>
@@ -20,7 +21,12 @@ function Profile({ id, onClose }: { id: number; onClose: () => void }) {
               <ResponsiveContainer width="100%" height={180}><LineChart data={d.aging_history}><CartesianGrid stroke="#d6dade" /><XAxis dataKey="snapshot" tick={{ fontSize: 11 }} /><YAxis tick={{ fontSize: 11 }} /><Tooltip /><Line dataKey="total" stroke="#2f5d7c" name="Balance" /><Line dataKey="overdue" stroke="#b3261e" name="Overdue" /></LineChart></ResponsiveContainer>
             ) : <Empty>No snapshots for this customer.</Empty>}
             <h2>Purchases</h2>
-            <Table cols={[{ h: "Date", r: (x) => day(x.date) }, { h: "Product", k: "product" }, { h: "Bags", num: true, r: (x) => num(x.bags) }, { h: "Price", num: true, r: (x) => kes(x.price) }, { h: "Total", num: true, r: (x) => kes(x.total) }, { h: "", r: (x) => (x.flagged ? "review" : "") }]} rows={[...d.sales].reverse()} />
+            <Table cols={[{ h: "Date", r: (x) => day(x.date) }, { h: "Product", k: "product" }, { h: "Bags", num: true, r: (x) => num(x.bags) }, { h: "Price", num: true, r: (x) => kes(x.price) },
+                          { h: "Coupons", num: true, r: (x) => (x.cashback_coupons ? `${x.cashback_coupons} (-${kes(x.cashback_amount)})` : "-") },
+                          { h: "VAT", num: true, r: (x) => (x.vat_amount ? kes(x.vat_amount) : "-") },
+                          { h: "Total", num: true, r: (x) => kes(x.total) },
+                          { h: "Prev Debt", num: true, r: (x) => (x.previous_debt ? kes(x.previous_debt) : "-") },
+                          { h: "", r: (x) => (x.flagged ? "review" : "") }]} rows={[...d.sales].reverse()} />
             <h2 style={{ marginTop: 14 }}>Payments</h2>
             <Table cols={[{ h: "Date", r: (x) => day(x.date) }, { h: "Amount", num: true, r: (x) => kes(x.amount) }, { h: "Method", k: "method" }, { h: "Matching", r: (x) => (x.allocation === "invoice" ? "invoice" : "customer level") }]} rows={[...d.payments].reverse()} empty="No payments recorded." />
           </>

@@ -76,8 +76,11 @@ def kpi(key, label, value, unit, definition, period, comparison=None, caveat=Non
 def sales_rows(db: Session, f: Filters, d_from=None, d_to=None, all_history=False) -> list[dict]:
     R1, R2, SP, P, C = aliased(Region), aliased(Region), Salesperson, Product, Customer
     reg = func.coalesce(R1.name, R2.name)
-    q = (select(SaleLine.id, SaleLine.sale_date, SaleLine.invoice_no, SaleLine.quantity, SaleLine.unit_price, SaleLine.line_total,
-                SaleLine.stated_total, SaleLine.flagged, SaleLine.payment_terms, C.id.label("cid"), C.name.label("customer"),
+    q = (select(SaleLine.id, SaleLine.sale_date, SaleLine.invoice_no, SaleLine.quantity, SaleLine.unit_price,
+                SaleLine.discount, SaleLine.cashback_coupons, SaleLine.cashback_amount, SaleLine.vat_amount,
+                SaleLine.net_amount, SaleLine.line_total, SaleLine.stated_total, SaleLine.price_includes_vat,
+                SaleLine.previous_debt, SaleLine.flagged, SaleLine.payment_terms, C.id.label("cid"), C.name.label("customer"),
+                C.opening_debt.label("customer_opening_debt"),
                 SP.name.label("salesperson"), P.name.label("product"), reg.label("region"))
          .join(C, C.id == SaleLine.customer_id).join(SP, SP.id == SaleLine.salesperson_id).join(P, P.id == SaleLine.product_id)
          .outerjoin(R1, R1.id == SaleLine.region_id).outerjoin(R2, R2.id == C.region_id))
@@ -164,13 +167,20 @@ def sales_summary(db, f):
     prev = sales_rows(db, f, pf, pt)
     val, bags = sum((r["line_total"] for r in rows), Z), sum((r["quantity"] for r in rows), Z)
     pval, pbags = sum((r["line_total"] for r in prev), Z), sum((r["quantity"] for r in prev), Z)
+    vat_val = sum((r.get("vat_amount") or Z for r in rows), Z)
+    net_val = sum((r.get("net_amount") or r["line_total"] for r in rows), Z)
+    cashback_val = sum((r.get("cashback_amount") or Z for r in rows), Z)
+    coupons_count = sum((r.get("cashback_coupons") or 0 for r in rows))
+    prev_debt_val = sum((r.get("previous_debt") or Z for r in rows), Z)
     by_prod = defaultdict(lambda: [Z, Z])
     for r in rows:
         by_prod[r["product"]][0] += r["quantity"]
         by_prod[r["product"]][1] += r["line_total"]
     mix = [{"product": p, "bags": fl(q), "value": fl(v), "share_bags": share(q, bags), "share_value": share(v, val), "avg_price": fl(v / q) if q else 0}
            for p, (q, v) in sorted(by_prod.items())]
-    return {"value": fl(val), "bags": fl(bags), "prev_value": fl(pval), "prev_bags": fl(pbags), "value_growth_pct": pct(val, pval),
+    return {"value": fl(val), "net_value": fl(net_val), "vat_value": fl(vat_val),
+            "cashback_value": fl(cashback_val), "cashback_coupons": coupons_count, "previous_debt": fl(prev_debt_val),
+            "bags": fl(bags), "prev_value": fl(pval), "prev_bags": fl(pbags), "value_growth_pct": pct(val, pval),
             "bags_growth_pct": pct(bags, pbags), "active_customers": len({r["cid"] for r in rows}), "lines": len(rows),
             "flagged_lines": sum(1 for r in rows if r["flagged"]), "mix": mix, "avg_price": fl(val / bags) if bags else 0,
             "prev_period": f"{pf:%d %b %Y} to {pt:%d %b %Y}"}
@@ -243,7 +253,15 @@ def drill_sales(db, f, page=1, size=50, customer_id=None):
     s = (page - 1) * size
     return {"total": len(rows), "page": page, "size": size, "items": [
         {"id": r["id"], "date": r["sale_date"].isoformat(), "invoice_no": r["invoice_no"], "customer": r["customer"], "salesperson": r["salesperson"],
-         "region": r["region"], "product": r["product"], "bags": fl(r["quantity"]), "unit_price": fl(r["unit_price"]), "total": fl(r["line_total"]),
+         "region": r["region"], "product": r["product"], "bags": fl(r["quantity"]), "unit_price": fl(r["unit_price"]),
+         "discount": fl(r.get("discount") or 0),
+         "cashback_coupons": r.get("cashback_coupons") or 0,
+         "cashback_amount": fl(r.get("cashback_amount") or 0),
+         "vat_amount": fl(r.get("vat_amount") or 0),
+         "net_amount": fl(r.get("net_amount") or r["line_total"]),
+         "total": fl(r["line_total"]),
+         "price_includes_vat": r.get("price_includes_vat"),
+         "previous_debt": fl(r.get("previous_debt") or 0),
          "stated_total": None if r["stated_total"] is None else fl(r["stated_total"]), "flagged": r["flagged"]} for r in rows[s:s + size]]}
 
 

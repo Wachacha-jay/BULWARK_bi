@@ -237,16 +237,29 @@ def commit_file(db: Session, file_id: int, user_id: int | None, include_warnings
                 sp = R.salesperson(d["Salesperson"], r.sheet, r.row_no)
                 cu = R.customer(d["Customer_Name"], d.get("Customer_Code"), r.sheet, r.row_no)
                 rg = R.region(d.get("Region"), r.sheet, r.row_no)
+                prev_debt_val = D(d["Previous_Debt_KES"]) if d.get("Previous_Debt_KES") else Decimal("0.00")
+                coupons_val = int(d.get("Cashback_Coupons") or 0)
+                cashback_val = D(d["Cashback_KES"]) if d.get("Cashback_KES") else Decimal("0.00")
+                vat_amt_val = D(d["VAT_Amount_KES"]) if d.get("VAT_Amount_KES") else Decimal("0.00")
+                net_amt_val = D(d["Net_Amount_KES"]) if d.get("Net_Amount_KES") else D(d["Line_Total_KES"])
                 db.add(SaleLine(file_id=f.id, sheet=r.sheet, row_no=r.row_no, row_key=r.row_key, occurrence=r.occurrence, sale_date=fd(d["Sale_Date"]),
                                 invoice_no=d.get("Invoice_No"), salesperson_id=sp.id, customer_id=cu.id, region_id=rg.id if rg else None,
                                 town=d.get("Town"), product_id=R.product(d["Product"]).id, quantity=D(d["Quantity_Bags"]), unit_price=D(d["Unit_Price_KES"]),
-                                discount=D(d["Discount_KES"]), line_total=D(d["Line_Total_KES"]),
+                                discount=D(d["Discount_KES"]),
+                                cashback_coupons=coupons_val,
+                                cashback_amount=cashback_val,
+                                vat_amount=vat_amt_val,
+                                net_amount=net_amt_val,
+                                line_total=D(d["Line_Total_KES"]),
                                 stated_total=D(d["Stated_Total_KES"]) if d.get("Stated_Total_KES") else None, price_includes_vat=d.get("Price_Includes_VAT"),
+                                previous_debt=prev_debt_val,
                                 payment_terms=d.get("Payment_Terms"), credit_days=d.get("Credit_Days"), remarks=d.get("Remarks"), flagged=flagged))
                 if rg and not cu.region_id:
                     cu.region_id = rg.id
                 if not cu.salesperson_id:
                     cu.salesperson_id = sp.id
+                if prev_debt_val > 0 and (not cu.opening_debt or cu.opening_debt == 0):
+                    cu.opening_debt = prev_debt_val
             elif r.sub == "expense":
                 sp = R.salesperson(d.get("Salesperson_or_Employee"), r.sheet, r.row_no)
                 rg = R.region(d.get("Region"), r.sheet, r.row_no)

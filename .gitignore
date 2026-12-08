@@ -1,6 +1,6 @@
 .env
 .env.local
-.venv/
+.venv312/
 .venv*/
 backend/.venv/
 backend/.venv*/

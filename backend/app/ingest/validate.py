@@ -116,10 +116,24 @@ def validate_sales(raw: RawRow, cfg: dict) -> RowResult:
     price = c.dec("Unit_Price_KES", True, positive=True)
     disc = c.dec("Discount_KES", nonneg=True) or Decimal("0.00")
     c.clean["Discount_KES"] = str(disc)
+    coupons = c.dec("Cashback_Coupons", nonneg=True) or Decimal("0")
+    coupon_count = int(coupons)
+    cashback_kes = (Decimal(coupon_count) * Decimal("50.00")).quantize(Decimal("0.01"))
+    c.clean["Cashback_Coupons"] = coupon_count
+    c.clean["Cashback_KES"] = str(cashback_kes)
+
+    prev_debt = c.dec("Previous_Debt_KES", nonneg=True) or Decimal("0.00")
+    c.clean["Previous_Debt_KES"] = str(prev_debt)
+
+    vat = c.text("Price_Includes_VAT")
+    vat_norm = {"yes": "Yes", "y": "Yes", "no": "No", "n": "No"}.get((vat or "").lower())
+    c.clean["Price_Includes_VAT"] = vat_norm
+
     if qty is not None and price is not None:
-        total = (qty * price - disc).quantize(Decimal("0.01"))
+        gross = (qty * price).quantize(Decimal("0.01"))
+        total = (gross - disc - cashback_kes).quantize(Decimal("0.01"))
         if total <= 0:
-            c._add("negative_amount", "Discount exceeds the gross line value.", "Discount_KES", observed=disc, expected=f"< {qty * price}", reject=True)
+            c._add("negative_amount", "Discount and cashback coupon deductions exceed or equal the gross line value.", "Discount_KES", observed=str(disc + cashback_kes), expected=f"< {gross}", reject=True)
         c.clean["Line_Total_KES"] = str(total)
         try:
             stated = parse_decimal(raw.values.get("Line_Total_KES"))
@@ -128,10 +142,19 @@ def validate_sales(raw: RawRow, cfg: dict) -> RowResult:
         if stated is not None:
             c.clean["Stated_Total_KES"] = str(stated)
             if abs(stated - total) > Decimal("0.01"):
-                c._add("line_total_mismatch", f"Stated line total {stated} differs from qty x price - discount = {total}.",
+                c._add("line_total_mismatch", f"Stated line total {stated} differs from computed total = {total}.",
                        "Line_Total_KES", observed=stated, expected=total)
-    vat = c.text("Price_Includes_VAT")
-    c.clean["Price_Includes_VAT"] = {"yes": "Yes", "y": "Yes", "no": "No", "n": "No"}.get((vat or "").lower())
+
+        if vat_norm == "Yes":
+            # Price includes 16% VAT: extract 16% VAT (total * 16 / 116)
+            vat_amt = (total * Decimal("16") / Decimal("116")).quantize(Decimal("0.01"))
+            net_amt = (total - vat_amt).quantize(Decimal("0.01"))
+        else:
+            vat_amt = Decimal("0.00")
+            net_amt = total
+        c.clean["VAT_Amount_KES"] = str(vat_amt)
+        c.clean["Net_Amount_KES"] = str(net_amt)
+
     terms = c.text("Payment_Terms")
     c.clean["Payment_Terms"] = {"cash": "Cash", "credit": "Credit"}.get((terms or "").lower())
     cd = c.dec("Credit_Days", nonneg=True)

@@ -16,7 +16,12 @@ TEMPLATES: dict[str, list[dict]] = {
         S("Customer_Code", syn=("customercode", "custcode")), S("Town"), S("Region"), S("Product", "text", True),
         S("Quantity_Bags", "decimal", True, ("quantity", "qty", "bags", "quantitybags")),
         S("Unit_Price_KES", "decimal", True, ("price", "unitprice", "unitpricekes")), S("Discount_KES", "decimal"),
-        S("Line_Total_KES", "computed", False, ("total", "linetotal")), S("Price_Includes_VAT"), S("Payment_Terms"),
+        S("Cashback_Coupons", "decimal", False, ("cashbackcoupons", "coupons", "couponcount", "cashback", "coupons50", "cashbackcouponcount")),
+        S("Line_Total_KES", "computed", False, ("total", "linetotal")),
+        S("Price_Includes_VAT", syn=("priceincludesvat", "vat", "includevat", "hasvat")),
+        S("VAT_Amount_KES", "computed", False, ("vatamount", "vatamountkes")),
+        S("Previous_Debt_KES", "decimal", False, ("previousdebt", "prevdebt", "openingbalance", "priorbalance", "initialdebt", "previousdebtkes")),
+        S("Payment_Terms"),
         S("Credit_Days", "decimal"), S("Remarks")]}],
     "expenses": [{"sub": "expense", "sheet": "Expenses", "columns": [
         S("Expense_Date", "date", True, ("date",)), S("Cost_Centre", "text", True, ("costcenter", "department")),

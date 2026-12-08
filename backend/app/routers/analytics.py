@@ -111,9 +111,13 @@ def customer_profile(cid: int, f=Depends(get_filters), db: Session = Depends(get
     terms = db.query(CreditTerms).filter_by(customer_id=cid).first()
     stats = next((x for x in M.customers_view(db, f, credit_risk(db, f))["items"] if x["customer_id"] == cid), None)
     return {"id": c.id, "name": c.name, "code": c.code, "region": c.region.name if c.region else None, "needs_review": c.needs_review,
+            "opening_debt": M.fl(c.opening_debt or 0),
             "terms": None if not terms else {"days": terms.terms_days, "limit": None if terms.credit_limit is None else M.fl(terms.credit_limit), "status": terms.status},
             "stats": stats, "aging_history": aging,
-            "sales": [{"date": r["sale_date"].isoformat(), "product": r["product"], "bags": M.fl(r["quantity"]), "price": M.fl(r["unit_price"]), "total": M.fl(r["line_total"]),
+            "sales": [{"date": r["sale_date"].isoformat(), "product": r["product"], "bags": M.fl(r["quantity"]), "price": M.fl(r["unit_price"]),
+                       "cashback_coupons": r.get("cashback_coupons") or 0, "cashback_amount": M.fl(r.get("cashback_amount") or 0),
+                       "vat_amount": M.fl(r.get("vat_amount") or 0), "net_amount": M.fl(r.get("net_amount") or r["line_total"]),
+                       "total": M.fl(r["line_total"]), "previous_debt": M.fl(r.get("previous_debt") or 0),
                        "flagged": r["flagged"]} for r in sales[-100:]],
             "payments": [{"date": r["payment_date"].isoformat(), "amount": M.fl(r["amount"]), "method": r["method"], "allocation": r["allocation"]} for r in pays[-100:]],
             "data_quality": {"open_issues": db.query(Issue).filter(Issue.status == "open", Issue.observed.like(f"%{c.name}%")).count() if c.name else 0}}
@@ -148,8 +152,10 @@ def monitoring(db: Session = Depends(get_db), _: User = Depends(unscoped)):
 @router.get("/export/{name}.csv")
 def export(name: str, f=Depends(get_filters), db: Session = Depends(get_db), user: User = Depends(require(*ANALYSTS))):
     if name == "sales":
-        rows = [[r["sale_date"], r["invoice_no"], r["customer"], r["salesperson"], r["region"], r["product"], r["quantity"], r["unit_price"], r["line_total"]] for r in M.sales_rows(db, f)]
-        head = ["date", "invoice_no", "customer", "salesperson", "region", "product", "bags", "unit_price", "line_total"]
+        rows = [[r["sale_date"], r["invoice_no"], r["customer"], r["salesperson"], r["region"], r["product"], r["quantity"], r["unit_price"],
+                 r.get("discount") or 0, r.get("cashback_coupons") or 0, r.get("cashback_amount") or 0,
+                 r.get("vat_amount") or 0, r.get("net_amount") or r["line_total"], r["line_total"], r.get("previous_debt") or 0] for r in M.sales_rows(db, f)]
+        head = ["date", "invoice_no", "customer", "salesperson", "region", "product", "bags", "unit_price", "discount", "cashback_coupons", "cashback_amount", "vat_amount", "net_amount", "line_total", "previous_debt"]
     elif name == "payments":
         rows = [[r["payment_date"], r["customer"], r["amount"], r["method"], r["reference_no"], r["invoice_no"], r["allocation"]] for r in M.payment_rows(db, f)]
         head = ["date", "customer", "amount", "method", "reference_no", "invoice_no", "allocation"]

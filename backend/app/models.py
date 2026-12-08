@@ -107,6 +107,7 @@ class Customer(Base):
     code: Mapped[str | None] = mapped_column(String(60), unique=True, nullable=True)
     region_id: Mapped[int | None] = mapped_column(ForeignKey("regions.id"), nullable=True)
     salesperson_id: Mapped[int | None] = mapped_column(ForeignKey("salespeople.id"), nullable=True)
+    opening_debt: Mapped[Decimal] = mapped_column(Money, default=0)
     needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
     region: Mapped[Region | None] = relationship()
@@ -142,9 +143,14 @@ class SaleLine(Base):
     quantity: Mapped[Decimal] = mapped_column(Qty)
     unit_price: Mapped[Decimal] = mapped_column(Money)
     discount: Mapped[Decimal] = mapped_column(Money, default=0)
-    line_total: Mapped[Decimal] = mapped_column(Money)  # recomputed: qty*price-discount
+    cashback_coupons: Mapped[int] = mapped_column(Integer, default=0)
+    cashback_amount: Mapped[Decimal] = mapped_column(Money, default=0)  # coupons * 50
+    vat_amount: Mapped[Decimal] = mapped_column(Money, default=0)  # extracted 16% if Price_Includes_VAT == 'Yes'
+    net_amount: Mapped[Decimal] = mapped_column(Money, default=0)  # line_total - vat_amount
+    line_total: Mapped[Decimal] = mapped_column(Money)  # recomputed: qty*price - discount - cashback_amount
     stated_total: Mapped[Decimal | None] = mapped_column(Money, nullable=True)  # as written in source, if any
     price_includes_vat: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    previous_debt: Mapped[Decimal] = mapped_column(Money, default=0)  # backlog debt recorded on line (if any)
     payment_terms: Mapped[str | None] = mapped_column(String(10), nullable=True)
     credit_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)

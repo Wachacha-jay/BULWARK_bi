@@ -27,11 +27,17 @@ export default function Sales() {
   return (
     <div className="page">
       <h1>Sales intelligence</h1>
-      <p className="sub">Gross sales as recorded (quantity × price − discount). Revenue recognition and VAT treatment are not yet confirmed, so values are not called revenue.</p>
+      <p className="sub">Gross sales, net taxable sales, 16% VAT extracted from inclusive prices, and promotional KES 50 cashback coupon deductions.</p>
       <State loading={s.loading} error={s.error}>
         {s.data && <div className="ledger">
-          {[["Sales value", `KES ${kes(s.data.value)}`, pctTxt(s.data.value_growth_pct)], ["Bags", num(s.data.bags), pctTxt(s.data.bags_growth_pct)],
-            ["Average price / bag", `KES ${kes(s.data.avg_price)}`, ""], ["Active customers", num(s.data.active_customers), ""], ["Flagged lines", num(s.data.flagged_lines), "carry data-quality warnings"]].map(([l, v, c]) => (
+          {[["Gross sales", `KES ${kes(s.data.value)}`, pctTxt(s.data.value_growth_pct)],
+            ["Net sales (excl. VAT)", `KES ${kes(s.data.net_value)}`, ""],
+            ["VAT (16% extracted)", `KES ${kes(s.data.vat_value)}`, "from VAT-inclusive sales"],
+            ["Cashback coupons", `${num(s.data.cashback_coupons || 0)} redeemed`, s.data.cashback_value ? `-KES ${kes(s.data.cashback_value)} promo` : ""],
+            ["Backlog debt recorded", `KES ${kes(s.data.previous_debt)}`, "opening customer debt"],
+            ["Bags sold", num(s.data.bags), pctTxt(s.data.bags_growth_pct)],
+            ["Average price / bag", `KES ${kes(s.data.avg_price)}`, ""],
+            ["Active customers", num(s.data.active_customers), ""]].map(([l, v, c]) => (
             <div className="cell" key={l}><div className="lbl">{l}</div><div className="val">{v}</div><div className="chg">{c} {c && String(c).includes("%") ? `vs ${s.data.prev_period}` : ""}</div></div>))}
         </div>}
       </State>
@@ -67,7 +73,12 @@ export default function Sales() {
         <State loading={lines.loading} error={lines.error}>
           <Table cols={[{ h: "Date", k: "date" }, { h: "Invoice", k: "invoice_no" }, { h: "Customer", k: "customer" }, { h: "Salesperson", k: "salesperson" }, { h: "Region", k: "region" },
                         { h: "Product", k: "product" }, { h: "Bags", num: true, r: (r) => num(r.bags) }, { h: "Price", num: true, r: (r) => kes(r.unit_price) },
-                        { h: "Total", num: true, r: (r) => kes(r.total) }, { h: "Flag", r: (r) => (r.flagged ? <span className="badge b-warning" title={r.stated_total ? `Stated total ${r.stated_total}` : ""}>review</span> : "") }]} rows={lines.data?.items || []} />
+                        { h: "Coupons", num: true, r: (r) => (r.cashback_coupons ? `${r.cashback_coupons} (-${kes(r.cashback_amount)})` : "-") },
+                        { h: "VAT (16%)", num: true, r: (r) => (r.vat_amount ? kes(r.vat_amount) : "-") },
+                        { h: "Net Total", num: true, r: (r) => kes(r.net_amount || r.total) },
+                        { h: "Total Payable", num: true, r: (r) => kes(r.total) },
+                        { h: "Prev Debt", num: true, r: (r) => (r.previous_debt ? kes(r.previous_debt) : "-") },
+                        { h: "Flag", r: (r) => (r.flagged ? <span className="badge b-warning" title={r.stated_total ? `Stated total ${r.stated_total}` : ""}>review</span> : "") }]} rows={lines.data?.items || []} />
           <div className="row" style={{ marginTop: 8 }}>
             <button className="btn small alt" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
             <span>Page {page} of {Math.max(1, Math.ceil((lines.data?.total || 0) / 25))} ({lines.data?.total || 0} lines)</span>
